@@ -25,10 +25,6 @@ on:
       - "personal-build/**"
       - ".github/workflows/personal-ios.yml"
 
-concurrency:
-  group: personal-ios-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     # xcode-27 = macOS 26 arm64 + Xcode 27，工程要求 Swift 6 / Xcode 27.2。
