@@ -47,6 +47,12 @@ jobs:
           sw_vers
           echo "Bundle ID = $BUNDLE_ID"
 
+      - name: 准备 Python 依赖
+        run: |
+          python3 -m pip install --user --break-system-packages pyyaml \
+            || python3 -m pip install --user pyyaml \
+            || brew install python-yaml
+
       - name: 安装 XcodeGen
         run: brew install xcodegen
 
