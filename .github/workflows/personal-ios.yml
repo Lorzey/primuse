@@ -11,6 +11,10 @@ on:
         description: "个人版 Bundle ID（留空用仓库变量 PRIMUSE_BUNDLE_ID）"
         required: false
         default: ""
+      runs_on:
+        description: "构建机标签：xcode-27 / macos-26 / macos-latest"
+        required: false
+        default: "xcode-27"
   push:
     branches: [main]
     paths:
@@ -29,7 +33,7 @@ jobs:
   build:
     # xcode-27 = macOS 26 arm64 + Xcode 27，工程要求 Swift 6 / Xcode 27.2。
     # 公开仓库的标准 macOS runner 不计费；私有仓库按 10 倍时长计。
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runs_on || 'xcode-27' }}
     timeout-minutes: 120
 
     env:
