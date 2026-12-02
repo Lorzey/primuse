@@ -1,0 +1,106 @@
+name: 个人版 iOS 构建
+
+# 在 GitHub 的 macOS 机器上把 Primuse 编成未签名 IPA。
+# 签名和装机在本机（Windows + Sideloadly）完成：
+# 免费 Apple ID 的证书只能由 Xcode / 侧载工具在靠近设备的一端生成。
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "个人版 Bundle ID（留空用仓库变量 PRIMUSE_BUNDLE_ID）"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "Primuse/**"
+      - "PrimuseKit/**"
+      - "Config/**"
+      - "project.yml"
+      - "personal-build/**"
+      - ".github/workflows/personal-ios.yml"
+
+concurrency:
+  group: personal-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # xcode-27 = macOS 26 arm64 + Xcode 27，工程要求 Swift 6 / Xcode 27.2。
+    # 公开仓库的标准 macOS runner 不计费；私有仓库按 10 倍时长计。
+    runs-on: xcode-27
+    timeout-minutes: 120
+
+    env:
+      BUNDLE_ID: ${{ inputs.bundle_id || vars.PRIMUSE_BUNDLE_ID || 'com.lorze.primuse' }}
+
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 打印工具链
+        run: |
+          xcodebuild -version
+          sw_vers
+          echo "Bundle ID = $BUNDLE_ID"
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 应用必需源码补丁
+        run: python3 personal-build/swift_patches.py --root .
+
+      - name: 生成个人版工程
+        run: |
+          python3 personal-build/prepare_personal_build.py \
+            --project project.yml \
+            --bundle-id "$BUNDLE_ID" \
+            --output project.personal.yml
+          xcodegen generate --spec project.personal.yml
+
+      - name: 归档（不签名）
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project Primuse.xcodeproj \
+            -scheme Primuse \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Primuse.xcarchive" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            -quiet 2>&1 | tee "$RUNNER_TEMP/archive.log"
+
+      - name: 打包 IPA
+        run: |
+          APP="$RUNNER_TEMP/Primuse.xcarchive/Products/Applications/Primuse.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -qry "Primuse-personal-${GITHUB_RUN_NUMBER}.ipa" Payload
+          ls -lh "Primuse-personal-${GITHUB_RUN_NUMBER}.ipa"
+          # 未签名是预期状态：签名交给 Sideloadly
+          codesign -dv "$APP" 2>&1 || true
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Primuse-personal-${{ github.run_number }}
+          path: ${{ runner.temp }}/Primuse-personal-*.ipa
+          retention-days: 14
+
+      - name: 构建失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_number }}
+          path: ${{ runner.temp }}/archive.log
+          retention-days: 7
