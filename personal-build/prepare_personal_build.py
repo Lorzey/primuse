@@ -134,6 +134,9 @@ def main() -> int:
     settings = app.setdefault("settings", {}).setdefault("base", {})
     settings["PRODUCT_BUNDLE_IDENTIFIER"] = args.bundle_id
     settings["CODE_SIGN_ENTITLEMENTS"] = args.entitlements
+    # 个人构建专用编译开关：源码里据此跳过 iCloud 等受限能力。
+    # 正式包不带这个宏，行为不受影响。
+    settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "$(inherited) PRIMUSE_PERSONAL_BUILD"
     # 云构建只产出未签名包，签名和描述文件由本机工具（Sideloadly 等）负责。
     settings.pop("CODE_SIGN_STYLE", None)
 
