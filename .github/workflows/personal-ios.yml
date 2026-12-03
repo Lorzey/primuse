@@ -30,7 +30,7 @@ jobs:
     # xcode-27 = macOS 26 arm64 + Xcode 27，工程要求 Swift 6 / Xcode 27.2。
     # 公开仓库的标准 macOS runner 不计费；私有仓库按 10 倍时长计。
     runs-on: ${{ inputs.runs_on || 'xcode-27' }}
-    timeout-minutes: 120
+    timeout-minutes: 180
 
     env:
       BUNDLE_ID: ${{ inputs.bundle_id || vars.PRIMUSE_BUNDLE_ID || 'com.lorze.primuse' }}
@@ -84,6 +84,7 @@ jobs:
             DEVELOPMENT_TEAM="" \
             COMPILER_INDEX_STORE_ENABLE=NO \
             DEBUG_INFORMATION_FORMAT=dwarf \
+            SWIFT_COMPILATION_MODE=singlefile \
             -quiet 2>&1 | tee "$RUNNER_TEMP/archive.log"
 
       - name: 打包 IPA
