@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """个人构建必须打的源码补丁。
 
-不是所有差异都能在工程配置层解决：有些代码在缺少 entitlement 时会直接
+不是所有差异都能在工程配置层解决：有些代码在缺少 entitlement 时会在运行时
 抛 Objective-C 异常、Swift 接不住、进程当场退出。这类只能改源码。
+
+做法是插一个编译开关 `PRIMUSE_PERSONAL_BUILD`（由
+prepare_personal_build.py 写进 SWIFT_ACTIVE_COMPILATION_CONDITIONS），
+让个人构建走「不可用」分支，App Store 构建行为完全不变。
+
+注意：不能用 SecTaskCreateFromSelf 这类 API 在运行时判断——它们是 macOS
+专有的，iOS 上链接不到，会直接编译失败（已踩过）。
 
 每个补丁是「精确字符串替换 + 幂等」：跑第二遍会跳过，上游改了这段文字
 会报错停下，而不是悄悄改坏。用法：
@@ -21,55 +28,20 @@ CLOUDKIT_FILE = "Primuse/Services/Cloud/CloudKitRuntime.swift"
 
 PATCHES = [
     {
-        "name": "Security 在所有平台导入",
+        "name": "个人构建在构造 CKContainer 之前直接判为不可用",
         "file": CLOUDKIT_FILE,
-        "old": """#if os(macOS)
-import Security
-#endif""",
-        "new": """// Security 在 iOS 上也要用（读自己签名里的 entitlement），不能只在 macOS 下导入。
-import Security""",
-        # 用独有的注释判断是否已应用，不能拿 import Security 判断：
-        # 原来那段 #if os(macOS) 里也有这一行，会误判成已改过。
-        "marker": "不能只在 macOS 下导入",
-        "why": "iOS 分支也要读签名权限，Security 不能只在 macOS 下导入。",
-    },
-    {
-        "name": "CloudKitRuntime 用签名权限判断，而非默认可用",
-        "file": CLOUDKIT_FILE,
-        "old": """        #elseif os(macOS)
-        guard let task = SecTaskCreateFromSelf(nil),
-              let value = SecTaskCopyValueForEntitlement(
-                  task,
-                  "com.apple.developer.icloud-container-identifiers" as CFString,
-                  nil
-              ),
-              let identifiers = value as? [String] else {
-            return false
-        }
-        return identifiers.contains(containerID)
-        #else
-        // Installable iOS/tvOS/watchOS builds are signed against the target's
-        // entitlement file; an invalid profile is rejected at install/signing.
-        true
-        #endif""",
-        "new": """        #else
-        // 个人签名 / 侧载构建会把 iCloud entitlement 裁掉。此时
+        "old": """        false
+        #elseif os(macOS)""",
+        "new": """        false
+        #elseif PRIMUSE_PERSONAL_BUILD
+        // 个人签名（侧载）构建没有 iCloud entitlement。此时
         // CKContainer(identifier:) 会抛 Objective-C 异常，Swift 捕获不到，
-        // 进程直接被终止（表现就是「装上了，一打开就闪退」）。
-        // 所以在所有非模拟器平台都先读自己签名里的权限，没有就当作不可用。
-        guard let task = SecTaskCreateFromSelf(nil),
-              let value = SecTaskCopyValueForEntitlement(
-                  task,
-                  "com.apple.developer.icloud-container-identifiers" as CFString,
-                  nil
-              ),
-              let identifiers = value as? [String] else {
-            return false
-        }
-        return identifiers.contains(containerID)
-        #endif""",
-        "marker": "个人签名 / 侧载构建会把 iCloud entitlement 裁掉",
-        "why": "上游只在 macOS 上做了权限判断，iOS 直接返回 true。",
+        // 进程被直接终止 —— 表现就是「装上了，一打开就闪退」。
+        // 这里用编译开关挡在构造之前，正式包行为不变。
+        false
+        #elseif os(macOS)""",
+        "marker": "PRIMUSE_PERSONAL_BUILD",
+        "why": "iOS 上无法在运行时读自己的 entitlement，只能靠编译开关。",
     },
 ]
 
